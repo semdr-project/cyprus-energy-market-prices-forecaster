@@ -14,6 +14,13 @@ WEATHER_FORECAST_FILE = os.getenv("WEATHER_FORECAST_FILE", "").strip()
 _moveable_raw = os.getenv("MOVEABLE_DATES", "2025-03-03,2025-04-18,2025-04-21,2025-06-09,2026-03-03,2026-04-18,2026-04-21,2026-06-09").strip()
 MOVEABLE_DATES = [d.strip() for d in _moveable_raw.split(",") if d.strip()]
 
+# Solar / cooling-degree-hour features (generic defaults for open use; override in .env)
+SOLAR_CENTER = float(os.getenv("SOLAR_CENTER", "24"))
+SOLAR_SIGMA = float(os.getenv("SOLAR_SIGMA", "5"))
+CDH_BASE = float(os.getenv("CDH_BASE_TEMP", "25"))
+SOLAR_PEAK_START = int(os.getenv("SOLAR_PEAK_START", "16"))
+SOLAR_PEAK_END = int(os.getenv("SOLAR_PEAK_END", "28"))
+
 # --- ROBUST TOBIT IMPLEMENTATION ---
 class TobitModel:
     """A Scikit-Learn style Tobit Regressor (Left-Censored at 0)"""
@@ -63,13 +70,13 @@ df["cloud_index"] = df["cloud_cover"]
 
 # --- 2. CYPRUS FEATURE ENGINEERING ---
 df['slot'] = (df['timestamp'].dt.hour * 2) + (df['timestamp'].dt.minute // 30)
-df['solar_weight'] = np.exp(-0.5 * ((df['slot'] - 25) / 6)**2)
+df['solar_weight'] = np.exp(-0.5 * ((df['slot'] - SOLAR_CENTER) / SOLAR_SIGMA) ** 2)
 df['eff_cloud'] = df['cloud_index'] * df['solar_weight']
-df['cdh'] = (df['temp'] - 24.0).clip(lower=0)
+df['cdh'] = (df['temp'] - CDH_BASE).clip(lower=0)
 
 # Solar-related: clearness (1 - cloud/100), solar peak flag, clearness × solar weight
 df['clearness'] = 1 - df['cloud_index'] / 100
-df['is_solar_peak'] = ((df['slot'] >= 18) & (df['slot'] <= 26)).astype(int)  # 09:00–13:00
+df['is_solar_peak'] = ((df['slot'] >= SOLAR_PEAK_START) & (df['slot'] <= SOLAR_PEAK_END)).astype(int)
 df['clearness_solar'] = df['clearness'] * df['solar_weight']  # clear sky at solar peak → low price
 
 cy_holidays = holidays.Cyprus()
@@ -133,11 +140,11 @@ for step in range(FORECAST_HORIZON):
         temp = row["temp"]
         cloud_index = row["cloud_index"]
 
-    solar_weight = np.exp(-0.5 * ((slot - 25) / 6) ** 2)
+    solar_weight = np.exp(-0.5 * ((slot - SOLAR_CENTER) / SOLAR_SIGMA) ** 2)
     eff_cloud = cloud_index * solar_weight
-    cdh = max(0.0, temp - 24.0)
+    cdh = max(0.0, temp - CDH_BASE)
     clearness = 1 - cloud_index / 100
-    is_solar_peak = 1 if 18 <= slot <= 26 else 0
+    is_solar_peak = 1 if SOLAR_PEAK_START <= slot <= SOLAR_PEAK_END else 0
     clearness_solar = clearness * solar_weight
     is_low_demand = 1 if (ts.date() in cy_holidays or ts.strftime('%Y-%m-%d') in MOVEABLE_DATES or ts.weekday() >= 5) else 0
 
@@ -153,12 +160,3 @@ forecast_df = pd.DataFrame({"timestamp": forecast_timestamps, "forecast_price": 
 out_forecast_path = f"forecast_results/next_day_price_forecast_{forecast_date}_tobit.csv"
 forecast_df.to_csv(out_forecast_path, index=False)
 print(f"Next-day forecast saved to {out_forecast_path} ({len(next_day_predictions)} rows)")
-
-# --- 7. IN-SAMPLE PREDICTIONS (optional, for backtest) ---
-predictions_insample = model.predict(X_scaled)
-df_clean.loc[:, 'predicted_price'] = np.maximum(predictions_insample, 0)
-out_df = df_clean[['timestamp', 'price', 'predicted_price']].copy()
-out_df.columns = ['timestamp', 'actual_price', 'predicted_price']
-out_path = "forecast_results/tobit_predictions.csv"
-out_df.to_csv(out_path, index=False)
-print(f"In-sample predictions saved to {out_path}")

@@ -13,13 +13,19 @@ output OS-1.
 
 ---
 
+## Note
+
+This is a **reference implementation** published as part of the SEMDR project's open-science initiative (OS-1). It demonstrates the Tobit regression approach for day-ahead price forecasting in small island energy markets.
+
+The model parameters, feature set, and configuration shipped here are illustrative defaults. Production forecasting systems typically require market-specific calibration, additional data sources, and ensemble methods.
+
+---
+
 ## ✨ What you get
 
 | Output | What it is |
 |--------|------------|
 | 📅 **Next-day forecast** | `next_day_price_forecast_YYYY-MM-DD_tobit.csv` — 48 rows, one full day |
-| 📈 **In-sample backtest** | `tobit_predictions.csv` — predicted vs actual from your input file |
-| 📊 **Per-day metrics** | Run the compare script → MAE, RMSE, MAPE per day |
 
 ---
 
@@ -75,17 +81,15 @@ python forecaster_tobit.py
 
 ## 📉 Compare with actuals
 
-**“Actual”** = values **from the data in your file** (the `price` column in your input CSV), not a separate live feed.
+The forecaster only writes the **next-day** forecast CSV. It does **not** emit in-sample fitted vs actual series.
 
-**In-sample, per day:**
+**Next-day vs realised prices:** merge `next_day_price_forecast_YYYY-MM-DD_tobit.csv` with your actuals on `timestamp`, then score however you like.
+
+**Optional helper** (`compare_tobit.py`): per-day MAE, RMSE, and capped MAPE on **any** CSV that has `timestamp` plus two numeric columns (defaults: `actual_price`, `predicted_price`). You must pass the merged file path, or set `COMPARE_CSV` in `.env`:
 ```bash
-  python compare_forecast_tobit_per_day.py    # default: forecast_results/tobit_predictions.csv
+python compare_tobit.py path/to/merged_actual_and_forecast.csv -o comparisons/metrics_per_day.csv
 ```
-Prints MAE, RMSE, MAPE (capped) per day and overall; writes `comparisons/tobit_forecast_vs_actual_per_day.csv`.
-
-Or use `compare_tobit.py` for the same input → `comparisons/tobit_metrics_per_day.csv`.
-
-**Next-day vs actuals:** merge your `next_day_price_forecast_YYYY-MM-DD_tobit.csv` with an actuals CSV on timestamp and compute MAE/RMSE/MAPE however you like.
+Use `--actual-col` / `--pred-col` (or `COMPARE_ACTUAL_COL` / `COMPARE_PRED_COL`) if your column names differ.
 
 ---
 
