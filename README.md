@@ -1,5 +1,7 @@
 # ⚡ Cyprus Energy Market Prices Forecaster
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19630966.svg)](https://doi.org/10.5281/zenodo.19630966)
+
 > **Predict tomorrow's electricity prices in Cyprus — 48 half-hourly steps, one Tobit model.**
 
 **Day-ahead electricity price forecasting tools for the Cyprus market.**
