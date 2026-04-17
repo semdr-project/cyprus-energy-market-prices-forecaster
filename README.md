@@ -81,15 +81,25 @@ python forecaster_tobit.py
 
 ## 📉 Compare with actuals
 
-The forecaster only writes the **next-day** forecast CSV. It does **not** emit in-sample fitted vs actual series.
+The forecaster writes **`forecast_results/next_day_price_forecast_YYYY-MM-DD_tobit.csv`** (`timestamp`, `forecast_price`, 48 rows). No in-sample fit CSV is produced.
 
-**Next-day vs realised prices:** merge `next_day_price_forecast_YYYY-MM-DD_tobit.csv` with your actuals on `timestamp`, then score however you like.
+To evaluate: merge that file with realised prices on **`timestamp`** into one CSV with columns **`actual_price`** and **`predicted_price`** (rename from `price` / `forecast_price` if needed). The bundled `data/` history ends **2025-06-04**, so it cannot score a **2025-06-05** example forecast by itself—use any actuals file whose half-hours match the forecast.
 
-**Optional helper** (`compare_tobit.py`): per-day MAE, RMSE, and capped MAPE on **any** CSV that has `timestamp` plus two numeric columns (defaults: `actual_price`, `predicted_price`). You must pass the merged file path, or set `COMPARE_CSV` in `.env`:
-```bash
-python compare_tobit.py path/to/merged_actual_and_forecast.csv -o comparisons/metrics_per_day.csv
+```python
+import pandas as pd
+f = pd.read_csv("forecast_results/next_day_price_forecast_2025-06-05_tobit.csv", parse_dates=["timestamp"])
+a = pd.read_csv("path/to/realised.csv", parse_dates=["timestamp"])
+m = f.merge(a[["timestamp", "price"]], on="timestamp", how="inner").rename(
+    columns={"price": "actual_price", "forecast_price": "predicted_price"}
+)
+m.to_csv("forecast_results/merged_eval.csv", index=False)
 ```
-Use `--actual-col` / `--pred-col` (or `COMPARE_ACTUAL_COL` / `COMPARE_PRED_COL`) if your column names differ.
+
+```bash
+python compare_tobit.py forecast_results/merged_eval.csv   # or set COMPARE_CSV; -o / COMPARE_OUT for metrics path
+```
+
+`compare_tobit.py` prints per-day MAE / RMSE / capped MAPE (denominator floored via `--mape-floor` / `COMPARE_MAPE_FLOOR`, default 10) plus overall MAE and RMSE; use `--actual-col` / `--pred-col` if your names differ.
 
 ---
 
