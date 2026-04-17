@@ -34,7 +34,7 @@ The model parameters, feature set, and configuration shipped here are illustrati
 **Tobit regression** — latent Gaussian outcome, censored at 0 (prices can’t go negative). Fitted by max likelihood (L-BFGS-B); prediction = expected value of the latent variable, then clipped at 0.
 
 - **Preprocessing:** `StandardScaler` on features.
-- **Features:** `price_lag_24h`, `eff_cloud`, `cdh` (cooling degree hours), `is_low_demand` (weekends + Cyprus holidays), `solar_weight`, `clearness`, `is_solar_peak`, `clearness_solar`, `slot` (0–47).
+- **Features:** `price_lag_24h`, `cloud_cover` (raw %), `cdh` (cooling degree hours above `CDH_BASE_TEMP`), `is_low_demand` (weekends + Cyprus holidays + moveable dates), `slot` (0–47).
 - **Calendar:** Cyprus holidays + moveable dates for low-demand flags.
 
 ---
@@ -48,6 +48,7 @@ Copy `.env.example` → `.env` and set:
 | `INPUT_FILE` | Path to historical CSV: `timestamp`, `price`, `temperature`, `cloud_cover`. |
 | `WEATHER_FORECAST_FILE` | *(optional)* Next-day weather CSV (48 rows). If set, used instead of repeating last day’s weather. |
 | `MOVEABLE_DATES` | *(optional)* Moveable holidays (low-demand days), comma-separated `YYYY-MM-DD`. Default: Cyprus 2025–2026 dates. |
+| `CDH_BASE_TEMP` | *(optional)* Base temperature (°C) for `cdh` = max(0, temp − base). Default: 25. |
 
 Forecast length is fixed: **48 half-hours** (one full day).
 
@@ -105,7 +106,7 @@ python compare_tobit.py forecast_results/merged_eval.csv   # or set COMPARE_CSV;
 
 ## 📁 Input data
 
-**Historical CSV** (`INPUT_FILE`): `timestamp`, `price`, `temperature`, `cloud_cover` (and optionally more; temp → `temp`, cloud_cover → `cloud_index` in code).
+**Historical CSV** (`INPUT_FILE`): `timestamp`, `price`, `temperature`, `cloud_cover` (and optionally more; `temperature` is copied to `temp` for `cdh`; `cloud_cover` is used raw in the model).
 
 **Next-day weather** (`WEATHER_FORECAST_FILE`, optional): 48 half-hourly rows for the target day. This project uses **AccuWeather** for that. Columns: `timestamp`, `temperature`, `cloud_cover` (and optionally `humidity`, `wind_speed`, `is_daytime`).
 

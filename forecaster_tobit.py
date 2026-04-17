@@ -14,12 +14,8 @@ WEATHER_FORECAST_FILE = os.getenv("WEATHER_FORECAST_FILE", "").strip()
 _moveable_raw = os.getenv("MOVEABLE_DATES", "2025-03-03,2025-04-18,2025-04-21,2025-06-09,2026-03-03,2026-04-18,2026-04-21,2026-06-09").strip()
 MOVEABLE_DATES = [d.strip() for d in _moveable_raw.split(",") if d.strip()]
 
-# Solar / cooling-degree-hour features (generic defaults for open use; override in .env)
-SOLAR_CENTER = float(os.getenv("SOLAR_CENTER", "24"))
-SOLAR_SIGMA = float(os.getenv("SOLAR_SIGMA", "5"))
+# Cooling-degree-hour base (°C); override in .env
 CDH_BASE = float(os.getenv("CDH_BASE_TEMP", "25"))
-SOLAR_PEAK_START = int(os.getenv("SOLAR_PEAK_START", "16"))
-SOLAR_PEAK_END = int(os.getenv("SOLAR_PEAK_END", "28"))
 
 # --- ROBUST TOBIT IMPLEMENTATION ---
 class TobitModel:
@@ -66,18 +62,13 @@ df = pd.read_csv(INPUT_FILE, parse_dates=["timestamp"])
 df = df.sort_values("timestamp").reset_index(drop=True)
 # Map to names used in feature engineering
 df["temp"] = df["temperature"]
-df["cloud_index"] = df["cloud_cover"]
 
-# --- 2. CYPRUS FEATURE ENGINEERING ---
-df['slot'] = (df['timestamp'].dt.hour * 2) + (df['timestamp'].dt.minute // 30)
-df['solar_weight'] = np.exp(-0.5 * ((df['slot'] - SOLAR_CENTER) / SOLAR_SIGMA) ** 2)
-df['eff_cloud'] = df['cloud_index'] * df['solar_weight']
-df['cdh'] = (df['temp'] - CDH_BASE).clip(lower=0)
+# --- 2. FEATURE ENGINEERING ---
+# Additional solar/irradiance features can improve accuracy for
+# Mediterranean markets — left as an exercise for the reader.
 
-# Solar-related: clearness (1 - cloud/100), solar peak flag, clearness × solar weight
-df['clearness'] = 1 - df['cloud_index'] / 100
-df['is_solar_peak'] = ((df['slot'] >= SOLAR_PEAK_START) & (df['slot'] <= SOLAR_PEAK_END)).astype(int)
-df['clearness_solar'] = df['clearness'] * df['solar_weight']  # clear sky at solar peak → low price
+df["slot"] = (df["timestamp"].dt.hour * 2) + (df["timestamp"].dt.minute // 30)
+df["cdh"] = (df["temp"] - CDH_BASE).clip(lower=0)
 
 cy_holidays = holidays.Cyprus()
 df['is_low_demand'] = df['timestamp'].dt.date.apply(
@@ -88,10 +79,7 @@ df['price_lag_24h'] = df['price'].shift(48)
 df_clean = df.dropna().copy()
 
 # --- 3. MODEL SETUP ---
-features = [
-    'price_lag_24h', 'eff_cloud', 'cdh', 'is_low_demand', 'solar_weight',
-    'clearness', 'is_solar_peak', 'clearness_solar', 'slot'
-]
+features = ["price_lag_24h", "cloud_cover", "cdh", "is_low_demand", "slot"]
 X = df_clean[features]
 y = df_clean['price']
 
@@ -119,7 +107,8 @@ if WEATHER_FORECAST_FILE and os.path.isfile(WEATHER_FORECAST_FILE):
     if len(wf_day) >= FORECAST_HORIZON:
         weather_forecast_48 = wf_day.iloc[:FORECAST_HORIZON].copy()
         weather_forecast_48["temp"] = weather_forecast_48["temperature"] if "temperature" in weather_forecast_48.columns else weather_forecast_48["temp"]
-        weather_forecast_48["cloud_index"] = weather_forecast_48["cloud_cover"] if "cloud_cover" in weather_forecast_48.columns else weather_forecast_48["cloud_index"]
+        if "cloud_cover" not in weather_forecast_48.columns and "cloud_index" in weather_forecast_48.columns:
+            weather_forecast_48["cloud_cover"] = weather_forecast_48["cloud_index"]
 
 cy_holidays = holidays.Cyprus()
 
@@ -133,22 +122,16 @@ for step in range(FORECAST_HORIZON):
     if weather_forecast_48 is not None:
         wrow = weather_forecast_48.iloc[step]
         temp = wrow["temp"]
-        cloud_index = wrow["cloud_index"]
+        cloud_cover = float(wrow["cloud_cover"])
     else:
-        # Reuse last day same half-hour
         row = df_clean.iloc[-48 + step]
         temp = row["temp"]
-        cloud_index = row["cloud_index"]
+        cloud_cover = float(row["cloud_cover"])
 
-    solar_weight = np.exp(-0.5 * ((slot - SOLAR_CENTER) / SOLAR_SIGMA) ** 2)
-    eff_cloud = cloud_index * solar_weight
     cdh = max(0.0, temp - CDH_BASE)
-    clearness = 1 - cloud_index / 100
-    is_solar_peak = 1 if SOLAR_PEAK_START <= slot <= SOLAR_PEAK_END else 0
-    clearness_solar = clearness * solar_weight
     is_low_demand = 1 if (ts.date() in cy_holidays or ts.strftime('%Y-%m-%d') in MOVEABLE_DATES or ts.weekday() >= 5) else 0
 
-    feat_row = np.array([[price_lag_24h, eff_cloud, cdh, is_low_demand, solar_weight, clearness, is_solar_peak, clearness_solar, slot]])
+    feat_row = np.array([[price_lag_24h, cloud_cover, cdh, is_low_demand, slot]])
     feat_scaled = scaler.transform(feat_row)
     pred = model.predict(feat_scaled)[0]
     next_day_predictions.append(max(0.0, pred))
